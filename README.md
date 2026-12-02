@@ -105,7 +105,9 @@ copy terraform.tfvars.example terraform.tfvars   # subscription_id, allowed_ip (
 terraform init
 terraform apply
 ```
-Puis sur la VM (`ssh azureuser@<ip>`), une seule fois : créer `/opt/plant-disease/.env` (même contenu que `.env.example`, avec de vrais secrets).
+Le port 22 est ouvert à tous par défaut (`ssh_source = "*"`) car les runners GitHub Actions n'ont pas d'IP fixe ; la VM n'accepte que l'authentification par clé. MLflow (5000) reste limité à `allowed_ip`.
+
+Puis sur la VM (`ssh azureuser@<ip>`), une seule fois : créer `/opt/plant-disease/.env` (même contenu que `.env.example`, avec de vrais secrets) en mettant `IMAGE_PREFIX=ghcr.io/<owner>/plant-disease` pour que les commandes `docker compose` lancées à la main utilisent les images GHCR.
 
 **Secrets GitHub** (Settings → Secrets and variables → Actions) :
 - secrets : `VM_HOST` (IP publique), `VM_USER` (`azureuser`), `VM_SSH_KEY` (clé privée SSH)

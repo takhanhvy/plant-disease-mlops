@@ -31,6 +31,12 @@ variable "ssh_public_key_path" {
 }
 
 variable "allowed_ip" {
-  description = "Ton IP publique en CIDR (ex. 1.2.3.4/32) pour SSH et MLflow"
+  description = "Ton IP publique en CIDR (ex. 1.2.3.4/32) pour MLflow (port 5000)"
   type        = string
+}
+
+variable "ssh_source" {
+  description = "Source autorisee pour SSH. '*' = partout (necessaire pour les runners GitHub Actions), auth par cle uniquement"
+  type        = string
+  default     = "*"
 }
