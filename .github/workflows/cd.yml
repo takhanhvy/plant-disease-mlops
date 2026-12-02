@@ -1,0 +1,75 @@
+name: CD
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service: [api, ui, mlflow]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Image prefix (GHCR exige des minuscules)
+        id: img
+        run: echo "prefix=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/plant-disease" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: ./${{ matrix.service }}
+          push: true
+          tags: |
+            ${{ steps.img.outputs.prefix }}-${{ matrix.service }}:${{ github.sha }}
+            ${{ steps.img.outputs.prefix }}-${{ matrix.service }}:latest
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    # Activer en creant la variable de repo DEPLOY_ENABLED=true (une fois la VM creee)
+    if: vars.DEPLOY_ENABLED == 'true'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Image prefix
+        id: img
+        run: echo "prefix=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/plant-disease" >> "$GITHUB_OUTPUT"
+
+      - name: Copier la config sur la VM
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.VM_SSH_KEY }}
+          source: "docker-compose.yml,nginx,postgres"
+          target: /opt/plant-disease
+
+      - name: Deployer
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.VM_SSH_KEY }}
+          script: |
+            set -e
+            cd /opt/plant-disease
+            test -f .env || { echo "Creer /opt/plant-disease/.env sur la VM (cf. README)"; exit 1; }
+            echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+            export IMAGE_PREFIX="${{ steps.img.outputs.prefix }}"
+            export TAG="${{ github.sha }}"
+            docker compose pull api ui mlflow
+            docker compose up -d --no-build --remove-orphans --scale api=${{ vars.API_REPLICAS || 3 }}
+            docker image prune -f

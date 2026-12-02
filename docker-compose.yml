@@ -1,0 +1,85 @@
+# Niveau 0 : `docker compose up -d --build`
+# Niveau 3 : `docker compose up -d --scale api=3` (nginx repartit la charge)
+#
+# En local les images sont buildees ; sur la VM la CD les tire depuis GHCR
+# (IMAGE_PREFIX=ghcr.io/<owner>/plant-disease, TAG=<sha>).
+
+x-db-env: &db-env
+  POSTGRES_USER: ${POSTGRES_USER:-plant}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Definir POSTGRES_PASSWORD dans .env}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      <<: *db-env
+      POSTGRES_DB: plantapi
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  mlflow:
+    build: ./mlflow
+    image: ${IMAGE_PREFIX:-plant-disease}-mlflow:${TAG:-latest}
+    command: >
+      mlflow server --host 0.0.0.0 --port 5000
+      --backend-store-uri postgresql://${POSTGRES_USER:-plant}:${POSTGRES_PASSWORD}@postgres:5432/mlflow
+      --artifacts-destination /mlflow/artifacts
+      --serve-artifacts
+    volumes:
+      - mlartifacts:/mlflow/artifacts
+    ports:
+      - "5000:5000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  api:
+    build: ./api
+    image: ${IMAGE_PREFIX:-plant-disease}-api:${TAG:-latest}
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-plant}:${POSTGRES_PASSWORD}@postgres:5432/plantapi
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MODEL_NAME: ${MODEL_NAME:-plant-disease-classifier}
+      MODEL_ALIAS: ${MODEL_ALIAS:-production}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?Definir ADMIN_TOKEN dans .env}
+    # Pas de "ports" : sinon impossible de scaler (conflit de port). On passe par nginx.
+    expose:
+      - "8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mlflow:
+        condition: service_started
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "${API_PORT:-8080}:80"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  ui:
+    build: ./ui
+    image: ${IMAGE_PREFIX:-plant-disease}-ui:${TAG:-latest}
+    environment:
+      API_URL: http://nginx
+    ports:
+      - "8501:8501"
+    depends_on:
+      - nginx
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  mlartifacts:
