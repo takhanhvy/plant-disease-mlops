@@ -45,7 +45,8 @@ resource "azurerm_network_security_group" "nsg" {
   location            = azurerm_resource_group.rg.location
   resource_group_name = azurerm_resource_group.rg.name
 
-  # SSH et MLflow : uniquement depuis ton IP (MLflow n'a pas d'auth)
+  # SSH : ouvert par defaut pour que les runners GitHub Actions (IP variables) puissent deployer.
+  # La VM n'accepte que l'auth par cle (pas de mot de passe). Mettre ssh_source = ton IP pour restreindre.
   security_rule {
     name                       = "ssh"
     priority                   = 100
@@ -54,9 +55,10 @@ resource "azurerm_network_security_group" "nsg" {
     protocol                   = "Tcp"
     source_port_range          = "*"
     destination_port_range     = "22"
-    source_address_prefix      = var.allowed_ip
+    source_address_prefix      = var.ssh_source
     destination_address_prefix = "*"
   }
+  # MLflow : uniquement depuis ton IP (MLflow n'a pas d'auth)
   security_rule {
     name                       = "mlflow"
     priority                   = 110
