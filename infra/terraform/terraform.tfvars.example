@@ -1,0 +1,6 @@
+# Copier en terraform.tfvars (ignore par git)
+subscription_id     = "00000000-0000-0000-0000-000000000000"
+allowed_ip          = "1.2.3.4/32"
+ssh_public_key_path = "~/.ssh/id_ed25519.pub"
+# location          = "francecentral"
+# vm_size           = "Standard_B2ms"
